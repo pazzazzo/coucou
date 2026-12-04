@@ -95,25 +95,12 @@ pub fn prepare_environment() {
     let _ = INHERITED.set(OWN_OVERRIDES.iter().map(|k| (*k, std::env::var_os(k))).collect());
     prefer_x11_on_gnome();
     follow_gnome_text_scaling();
-    avoid_dmabuf_on_nvidia();
     if std::env::var_os("APPIMAGE").is_none() || std::env::var_os("GST_REGISTRY").is_some() {
         return;
     }
     let cache = xdg("XDG_CACHE_HOME", ".cache").join("coucou");
     if std::fs::create_dir_all(&cache).is_ok() {
         std::env::set_var("GST_REGISTRY", cache.join("gstreamer-registry.bin"));
-    }
-}
-
-/// WebKitGTK's DMA-BUF renderer on NVIDIA's own driver paints a transparent
-/// layer surface with garbage or stale frames while it changes shape, and can
-/// stall the web process on a click. The shared-memory path draws it cleanly.
-/// An explicit WEBKIT_DISABLE_DMABUF_RENDERER (0 included) always wins.
-fn avoid_dmabuf_on_nvidia() {
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
-        && Path::new("/sys/module/nvidia_drm").exists()
-    {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
 }
 
@@ -257,7 +244,7 @@ pub fn process_running(_exe: &str) -> bool {
 /// started, so its children get the user's own values back.
 static INHERITED: std::sync::OnceLock<Vec<(&'static str, Option<std::ffi::OsString>)>> = std::sync::OnceLock::new();
 /// Set or changed by prepare_environment for this process only.
-const OWN_OVERRIDES: [&str; 4] = ["GDK_BACKEND", "GDK_DPI_SCALE", "GST_REGISTRY", "WEBKIT_DISABLE_DMABUF_RENDERER"];
+const OWN_OVERRIDES: [&str; 3] = ["GDK_BACKEND", "GDK_DPI_SCALE", "GST_REGISTRY"];
 /// Set by the AppImage's launcher for its bundled GStreamer: dropped when they
 /// point inside the AppImage, which a child cannot use.
 const APPIMAGE_GST: [&str; 3] = ["GST_REGISTRY_1_0", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0"];
