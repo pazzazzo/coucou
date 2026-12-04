@@ -160,6 +160,31 @@ pub fn lan_address() -> Option<std::net::IpAddr> {
     (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
 }
 
+/// This computer's Tailscale address, if it is on a tailnet: the one the OS
+/// uses to reach Tailscale's DNS (100.100.100.100), which only the tailnet
+/// interface routes. Like lan_address, nothing is sent. On Linux a Tailscale
+/// interface must exist too: a 100.64.0.0/10 address alone may be a carrier NAT.
+pub fn tailnet_address() -> Option<std::net::IpAddr> {
+    #[cfg(target_os = "linux")]
+    {
+        let has_iface = std::fs::read_dir("/sys/class/net").ok()?.flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("tailscale"));
+        if !has_iface {
+            return None;
+        }
+    }
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("100.100.100.100:53").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    super::server::is_tailnet(ip).then_some(ip)
+}
+
+/// The address the phone is given: the tailnet one when there is one, so the
+/// link works away from home too (the phone runs Tailscale), else the LAN one.
+pub fn phone_address() -> Option<std::net::IpAddr> {
+    tailnet_address().or_else(lan_address)
+}
+
 /// The name the phone shows for this computer.
 pub fn computer_name() -> String {
     let name = std::env::var("COMPUTERNAME")

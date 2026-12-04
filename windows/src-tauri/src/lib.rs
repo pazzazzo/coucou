@@ -190,7 +190,9 @@ fn set_collapsed(app: AppHandle, shared: State<Shared>, collapsed: bool, width: 
     if collapsed {
         shared.gate.set_active(false);
     }
-    island::apply_geometry(&app, &pref, collapsed.then_some(size));
+    if !island::fixed_size() {
+        island::apply_geometry(&app, &pref, collapsed.then_some(size));
+    }
     // The closed island must always take the mouse, and a resize invalidates the flag.
     island::refresh_click_through(&app, &shared.gate);
     shared.gate.set_active(!collapsed);

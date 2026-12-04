@@ -61,6 +61,12 @@ object Discovery {
             (o[0] == 169 && o[1] == 254) || o[0] == 127 || (o[0] == 100 && o[1] in 64..127)
     }
 
+    /** A Tailscale address, 100.64.0.0/10: it reaches the computer at home and away alike. */
+    fun isTailnetHost(host: String): Boolean {
+        val o = ipv4(host) ?: return false
+        return o[0] == 100 && o[1] in 64..127
+    }
+
     private fun ipv4(host: String): IntArray? {
         val parts = host.split(".")
         if (parts.size != 4) return null

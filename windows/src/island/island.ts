@@ -144,6 +144,7 @@ export class Island {
   private holdingOpen = false;
   /** Last shape handed to Rust for the click-through test. */
   private pushedRect = { x: -1, y: -1, w: -1, h: -1 };
+  private pushedVw = 0;
 
   // Bot hover → love (IslandWindowController.botHoverIn)
   private botHovering = false;
@@ -940,10 +941,22 @@ export class Island {
     this.uploadCanvas.el.style.left = `${(w - EXPANDED_W) / 2}px`;
 
     const viewportW = window.innerWidth > 0 ? window.innerWidth : PANEL_W;
-    const rect = { x: (viewportW - w) / 2, y: 0, w, h: hh + inset };
+    let rect = { x: (viewportW - w) / 2, y: 0, w, h: hh + inset };
     const p = this.pushedRect;
+    // Only merged with a rect measured in this same viewport: right after the
+    // window grows (Windows, X11) the old one is in the small window's coordinates.
+    if ((this.width.animating || this.height.animating) && p.w > 0 && this.pushedVw === viewportW) {
+      // While it animates, the rect only grows to cover where the island is
+      // going: one call per animation, not one per frame (on Linux each one
+      // re-sets the Wayland input region on the GTK thread). Exact once settled.
+      const t = this.targetSize();
+      const x0 = Math.min(p.x, rect.x, (viewportW - t.w) / 2);
+      const x1 = Math.max(p.x + p.w, rect.x + rect.w, (viewportW + t.w) / 2);
+      rect = { x: x0, y: 0, w: x1 - x0, h: Math.max(p.h, rect.h, t.h + inset) };
+    }
     if (Math.abs(p.x - rect.x) > 0.5 || Math.abs(p.w - rect.w) > 0.5 || Math.abs(p.h - rect.h) > 0.5) {
       this.pushedRect = rect;
+      this.pushedVw = viewportW;
       void Bridge.setIslandRect(rect.x, rect.y, rect.w, rect.h);
     }
   }

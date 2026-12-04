@@ -449,7 +449,10 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>
     let mp = *m.position();
     let ms = *m.size();
 
-    let (lw, lh) = collapsed.map(clamp_collapsed).unwrap_or((PANEL_W, PANEL_H));
+    let (lw, lh) = match collapsed {
+        Some(size) if !fixed_size() => clamp_collapsed(size),
+        _ => (PANEL_W, PANEL_H),
+    };
     let pw = (lw * scale).round().max(1.0) as u32;
     let ph = (lh * scale).round().max(1.0) as u32;
     let x = mp.x + (ms.width as i32 - pw as i32) / 2;
@@ -472,6 +475,9 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>
 
     // On Windows, moving across displays or waking from the strip can clamp or lag
     // the resize. If the physical inner size differs from what was requested, retry once.
+    // Not on Linux: there the resize is queued for the GTK loop this call runs on,
+    // so the size read back here is always the old one.
+    #[cfg(windows)]
     if let Ok(got) = win.inner_size() {
         if got.width != pw || got.height != ph {
             crate::log::line(format!(
@@ -482,6 +488,17 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>
             let _ = win.set_position(PhysicalPosition::new(x, y));
         }
     }
+}
+
+/// The window keeps the panel's size whether the island is open or folded: a
+/// layer surface, which the compositor centres on the top edge. Resizing it on
+/// every fold made WebKitGTK show stale, stretched frames while it caught up;
+/// the input region alone decides what takes the mouse (refresh_click_through).
+pub fn fixed_size() -> bool {
+    #[cfg(target_os = "linux")]
+    return platform::is_layer_surface();
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 /// A closed island never grows past the panel, and never shrinks below one
@@ -659,7 +676,9 @@ pub fn refresh_click_through(app: &AppHandle, gate: &PollGate) {
         // window": if the window ever fails to shrink, the rest of it must not
         // swallow clicks meant for whatever sits under the top of the screen.
         let (w, h) = clamp_collapsed(*gate.collapsed_size.lock().unwrap());
-        Some((0.0, 0.0, w, h))
+        // A full-size window draws the closed island in its middle.
+        let x = if fixed_size() { (PANEL_W - w) / 2.0 } else { 0.0 };
+        Some((x, 0.0, w, h))
     } else {
         let r = *gate.rect.lock().unwrap();
         if r.w <= 0.0 {

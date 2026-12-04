@@ -641,14 +641,26 @@ class AppModel(private val context: Context) : LinkListener {
         return LinkClient(p, Build.MODEL ?: "Android", this, connector = connector)
     }
 
+    /** The link runs on a LAN address standing in for the saved tailnet one (see onAddressFound). */
+    @Volatile private var lanFallback = false
+
     private fun restartLink(p: PairingPayload) {
+        lanFallback = false
         link?.stop()
         link = newLink(p).also { it.start() }
     }
 
     /** A computer matching the paired fingerprint answered with the pinned certificate (checked by a bare TLS handshake). */
     private fun onAddressFound(host: String, port: Int) {
-        if (mode != Mode.PAIRED || currentPairing == null) return
+        val p = currentPairing
+        if (mode != Mode.PAIRED || p == null) return
+        if (Discovery.isTailnetHost(p.host)) {
+            // Paired over Tailscale, and the tailnet address failed (Tailscale off on the phone): use the LAN
+            // address for now but never save it, so away from home the phone goes back to the tailnet one.
+            restartLink(Discovery.withAddress(p, host, port))
+            lanFallback = true
+            return
+        }
         Log.d("CoucouDiscovery", "address updated")
         useAddress(host, port)
     }
@@ -1056,6 +1068,11 @@ class AppModel(private val context: Context) : LinkListener {
 
     override fun onConnectFailed(consecutive: Int) {
         main.post { health = health.failedAttempt(consecutive) }
+        // The LAN stand-in failed (the phone left home): back to the saved tailnet address.
+        if (lanFallback) {
+            main.post { if (lanFallback) currentPairing?.let { restartLink(it) } }
+            return
+        }
         // The saved address failed: now (and only now) look for the computer on the network.
         if (consecutive >= DiscoveryPolicy.FAILURES_BEFORE_DISCOVERY) main.post { if (mayDiscover()) finder.request() }
     }

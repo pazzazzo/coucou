@@ -6,7 +6,8 @@
 // finishes what is queued, including a last `error`, and closes.
 //
 // What it refuses, on purpose:
-//   * anyone who is not on the local network (private, loopback, link-local);
+//   * anyone who is not on the local network (private, loopback, link-local)
+//     or on this computer's tailnet (a 100.64.0.0/10 peer reaching our own tailnet address);
 //   * a first message that is not a valid `hello` within a few seconds;
 //   * a wrong token or protocol version (after a short pause, so guessing is slow);
 //   * a line over 64 KiB, or silence for 20 minutes (the phone pings every 20 s while it is awake, and checks in every few minutes while it sleeps);
@@ -187,7 +188,11 @@ pub fn serve(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared>) 
                     continue;
                 }
             };
-            if !is_local(peer.ip()) {
+            let tailnet_peer = || {
+                let ours = tcp.local_addr().map(|a| a.ip()).ok();
+                ours.is_some_and(|ours| is_tailnet_link(peer.ip(), ours, super::pairing::tailnet_address()))
+            };
+            if !is_local(peer.ip()) && !tailnet_peer() {
                 continue; // dropped before any byte is read
             }
             // The slot is held until the connection ends (the ticket drops), whatever way it ends.
@@ -200,6 +205,22 @@ pub fn serve(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared>) 
         }
     });
     Handle { accept, shared: for_handle }
+}
+
+/// Tailscale's IPv4 range, 100.64.0.0/10 (shared with carrier-grade NAT).
+pub fn is_tailnet(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.octets()[0] == 100 && v4.octets()[1] & 0xc0 == 64,
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().is_some_and(|v4| is_tailnet(IpAddr::V4(v4))),
+    }
+}
+
+/// A peer on this computer's tailnet: a 100.64.0.0/10 peer that reached us on
+/// our own tailnet address (`tailnet`, pairing::tailnet_address). Checking our
+/// end keeps out a stranger behind the same carrier NAT, who would reach us on
+/// another address. (Tailscale's IPv6 is fd7a::/16, already local.)
+pub fn is_tailnet_link(peer: IpAddr, ours: IpAddr, tailnet: Option<IpAddr>) -> bool {
+    is_tailnet(peer) && tailnet == Some(ours)
 }
 
 /// The local network only: private, loopback and link-local addresses.
@@ -466,6 +487,22 @@ mod tests {
         }
         for no in ["8.8.8.8", "172.32.0.1", "100.64.0.1", "2001:db8::1", "::ffff:8.8.8.8", "0.0.0.0"] {
             assert!(!is_local(no.parse().unwrap()), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_tailnet_peer_may_connect_to_our_tailnet_address_only() {
+        let ip = |s: &str| -> IpAddr { s.parse().unwrap() };
+        let ts = Some(ip("100.90.23.29"));
+        assert!(is_tailnet_link(ip("100.114.76.110"), ip("100.90.23.29"), ts));
+        assert!(is_tailnet_link(ip("100.127.255.255"), ip("100.90.23.29"), ts));
+        assert!(is_tailnet_link(ip("::ffff:100.100.1.1"), ip("100.90.23.29"), ts));
+        // A carrier-NAT neighbour reaching our LAN address, or a carrier-NAT address of ours.
+        assert!(!is_tailnet_link(ip("100.114.76.110"), ip("192.168.1.100"), ts));
+        assert!(!is_tailnet_link(ip("100.114.76.110"), ip("100.70.0.1"), ts));
+        assert!(!is_tailnet_link(ip("100.114.76.110"), ip("100.90.23.29"), None));
+        for no in ["100.63.255.255", "100.128.0.1", "8.8.8.8", "192.168.1.5"] {
+            assert!(!is_tailnet_link(ip(no), ip("100.90.23.29"), ts), "{no}");
         }
     }
 }

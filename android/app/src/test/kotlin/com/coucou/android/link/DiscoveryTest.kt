@@ -54,6 +54,11 @@ class DiscoveryMatchingTest {
         assertTrue(Discovery.candidates(listOf(found("8.8.8.8")), paired()).isEmpty())
     }
 
+    @Test fun tailnetAddressesAreToldApart() {
+        for (ok in listOf("100.64.0.1", "100.90.23.29", "100.127.255.255")) assertTrue(ok, Discovery.isTailnetHost(ok))
+        for (bad in listOf("100.63.255.255", "100.128.0.1", "192.168.1.100", "my-pc.ts.net", "")) assertFalse(bad, Discovery.isTailnetHost(bad))
+    }
+
     @Test fun anAddressChangeKeepsTheTokenAndThePinnedCertificate() {
         val p = paired()
         val q = Discovery.withAddress(p, "10.154.121.113", 47900)

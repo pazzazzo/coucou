@@ -287,7 +287,7 @@ fn status_of(link: &PhoneLink, enabled: bool) -> Status {
         enabled,
         running: running.is_some(),
         port: running.as_ref().map_or(0, |r| r.port),
-        host: pairing::lan_address().map(|ip| ip.to_string()).unwrap_or_default(),
+        host: pairing::phone_address().map(|ip| ip.to_string()).unwrap_or_default(),
         name: pairing::computer_name(),
         clients: link.hub.clients(),
         error: link.error.lock().unwrap().clone(),
@@ -340,7 +340,7 @@ pub fn phone_link_pairing(window: WebviewWindow, link: State<PhoneLink>) -> Resu
 }
 
 fn pairing_of(link: &PhoneLink, r: &Running) -> Result<Pairing, String> {
-    let host = pairing::lan_address().map(|ip| ip.to_string()).ok_or("no local network address found")?;
+    let host = pairing::phone_address().map(|ip| ip.to_string()).ok_or("no local network address found")?;
     let name = r.shared.name.clone();
     let token = r.shared.token.lock().unwrap().clone();
     let (on, url) = {
