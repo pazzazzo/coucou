@@ -22,8 +22,8 @@
       },
       "rpm": {
         "depends": [
-          "gtk-layer-shell",
-          "alsa-lib"
+          "libgtk-layer-shell.so.0()(64bit)",
+          "libasound.so.2()(64bit)"
         ]
       }
     }
